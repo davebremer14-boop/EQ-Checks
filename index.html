@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F3864">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EQ Checks">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<title>EQ Checks</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="splash" role="button" aria-label="Tap to continue"><img src="icons/splash.jpg" alt=""><div class="sp-cap"><b>EQ Checks</b><span>MC0507 Elizabeth Quay Jetty</span><small>Tap to continue</small></div></div>
+<header id="top">
+  <button id="back" class="hdr-btn" aria-label="Back" hidden>&#8249;</button>
+  <div id="title">EQ Checks</div>
+  <div id="netdot" class="netdot" title="Online status"></div>
+</header>
+<main id="view"></main>
+<div id="toast" role="status"></div>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="config.js"></script>
+<script src="forms-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
