@@ -13,7 +13,7 @@
  *   Complaints  - one row per complaint
  * Re-syncing a record replaces its rows (no duplicates).
  */
-const TOKEN = 'change-me';          // must match TOKEN in config.js
+const TOKEN = 'LIVE ACTION';          // must match TOKEN in config.js
 
 const PDF_FOLDER_NAME = 'EQ Checks PDFs';   // created by the script in your My Drive
 const TAB_SUB = 'Submissions', TAB_ITEMS = 'Items', TAB_COMP = 'Complaints';
