@@ -17,9 +17,9 @@ const TOKEN = 'LIVE ACTION';          // must match TOKEN in config.js
 
 const PDF_FOLDER_NAME = 'EQ Checks PDFs';   // created by the script in your My Drive
 const TAB_SUB = 'Submissions', TAB_ITEMS = 'Items', TAB_COMP = 'Complaints';
-const H_SUB = ['Record ID','Form','Date','Time','Inspector','Work area','Weather','Works active','Overall','Items answered','Items total','Fails','Reviewed by','Photos','Signed','Last synced'];
+const H_SUB = ['Record ID','Form','Date','Time','Inspector','Work area','Weather','Works active','Overall','Items answered','Items total','Fails','Reviewed by','Photos','Signed','Last synced','PDF'];
 const H_ITEMS = ['Record ID','Form','Date','Inspector','Item ID','Section','Check item','Frequency','Result','Comment','Photos'];
-const H_COMP = ['Record ID','Complaint no.','Received','Received by','Complainant','Contact','Location','Nature','Notified to PTA PM','Hours to notify','12 h check','Investigation / findings','Mitigation / action','Date closed','Status','Photos','Last synced'];
+const H_COMP = ['Record ID','Complaint no.','Received','Received by','Complainant','Contact','Location','Nature','Notified to PTA PM','Hours to notify','12 h check','Investigation / findings','Mitigation / action','Date closed','Status','Photos','Last synced','PDF'];
 
 function doGet() { return out_({ ok: true, service: 'EQ checks endpoint' }); }
 
@@ -31,8 +31,8 @@ function doPost(e) {
     lock.waitLock(25000);
     try {
       const r = p.record;
-      if (r.formId === 'CP') upsertComplaint_(r); else upsertCheck_(r);
-      if (p.pdf) savePdf_(p.pdf, r.pdfName);
+      const pdfUrl = p.pdf ? savePdf_(p.pdf, r.pdfName) : '';
+      if (r.formId === 'CP') upsertComplaint_(r, pdfUrl); else upsertCheck_(r, pdfUrl);
     } finally { lock.releaseLock(); }
     return out_({ ok: true });
   } catch (err) {
@@ -45,14 +45,18 @@ function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 function sheet_(name, headers) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(name);
-  if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.appendRow(headers);
-    sh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#1F3864').setFontColor('#ffffff');
+  if (!sh) sh = ss.insertSheet(name);
+  // Write/refresh the header row (adds new columns such as "PDF" to existing tabs).
+  const head = sh.getRange(1, 1, 1, headers.length);
+  if (head.getValues()[0].join('|') !== headers.join('|')) {
+    head.setValues([headers]).setFontWeight('bold').setBackground('#1F3864').setFontColor('#ffffff');
     sh.setFrozenRows(1);
   }
   return sh;
 }
+
+/** A clickable "Open PDF" cell, or blank when no PDF was sent. */
+function pdfLink_(url) { return url ? '=HYPERLINK("' + url + '","Open PDF")' : ''; }
 
 function removeRows_(sh, id) {
   const last = sh.getLastRow();
@@ -61,14 +65,14 @@ function removeRows_(sh, id) {
   for (let i = ids.length - 1; i >= 0; i--) if (ids[i][0] === id) sh.deleteRow(i + 2);
 }
 
-function upsertCheck_(r) {
+function upsertCheck_(r, pdfUrl) {
   const now = new Date();
   const D = r.data || {};
   const o = r.overall || {};
   const photos = Object.keys(r.answers || {}).reduce((n, k) => n + (r.answers[k].photoCount || 0), 0);
   const sub = sheet_(TAB_SUB, H_SUB);
   removeRows_(sub, r.id);
-  sub.appendRow([r.id, r.formName, D.date, D.time, D.inspector, D.area, D.weather, D.works, o.label, o.ans, o.total, o.fails, r.reviewedBy || '', photos, r.hasSignature ? 'Yes' : 'No', now]);
+  sub.appendRow([r.id, r.formName, D.date, D.time, D.inspector, D.area, D.weather, D.works, o.label, o.ans, o.total, o.fails, r.reviewedBy || '', photos, r.hasSignature ? 'Yes' : 'No', now, pdfLink_(pdfUrl)]);
   const it = sheet_(TAB_ITEMS, H_ITEMS);
   removeRows_(it, r.id);
   const rows = (r.itemDefs || []).map(def => {
@@ -78,11 +82,11 @@ function upsertCheck_(r) {
   if (rows.length) it.getRange(it.getLastRow() + 1, 1, rows.length, H_ITEMS.length).setValues(rows);
 }
 
-function upsertComplaint_(r) {
+function upsertComplaint_(r, pdfUrl) {
   const F = r.fields || {};
   const sh = sheet_(TAB_COMP, H_COMP);
   removeRows_(sh, r.id);
-  sh.appendRow([r.id, F.complaintNo, F.received, F.receivedBy, F.complainant, F.contact, F.location, F.nature, F.notified, r.hours == null ? '' : r.hours, r.flag, F.findings, F.mitigation, F.closed, F.status, r.photoCount || 0, new Date()]);
+  sh.appendRow([r.id, F.complaintNo, F.received, F.receivedBy, F.complainant, F.contact, F.location, F.nature, F.notified, r.hours == null ? '' : r.hours, r.flag, F.findings, F.mitigation, F.closed, F.status, r.photoCount || 0, new Date(), pdfLink_(pdfUrl)]);
 }
 
 
@@ -110,8 +114,9 @@ function savePdf_(b64, name) {
   const old = [];
   const it = folder.getFilesByName(name);
   while (it.hasNext()) old.push(it.next());
-  folder.createFile(blob);
+  const file = folder.createFile(blob);
   old.forEach(f => f.setTrashed(true));
+  return file.getUrl();
 }
 
 /** Run once from the editor (choose "authorize" > Run) to approve Drive access and create the folder. */
