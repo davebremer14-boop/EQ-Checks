@@ -13,7 +13,7 @@ const fcat=s=>{s=(s||'').toLowerCase();return s.includes('daily')?'Daily':s.incl
 // ---------- tiny helpers ----------
 function h(tag,attrs,...kids){const e=document.createElement(tag);for(const k in(attrs||{})){const v=attrs[k];if(k==='class')e.className=v;else if(k==='html')e.innerHTML=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)e.setAttribute(k,v===true?'':v);}
   kids.flat().forEach(c=>{if(c==null||c===false)return;e.append(c.nodeType?c:document.createTextNode(c));});return e;}
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2600);}
+function toast(m,ms){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),ms||2600);}
 const pad=n=>String(n).padStart(2,'0');
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
 const nowTime=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes());};
@@ -279,7 +279,7 @@ async function syncAll(manual){
   if(syncing)return;if(!anySync()){if(manual)toast('Sync not configured - see README');return;}
   if(!navigator.onLine){if(manual)toast('Offline - will sync when back online');return;}
   const recs=(await allRecs()).filter(r=>!r.isNew&&needsSync(r));if(!recs.length){if(manual)toast('Nothing to sync');return;}
-  syncing=true;let ok=0,fail=0;
+  syncing=true;let ok=0,fail=0,lastErr='';
   for(const r of recs){try{
       if(CFG.SCRIPT_URL&&!r.synced){
         const body={token:CFG.TOKEN,record:slim(r)};
@@ -290,9 +290,9 @@ async function syncAll(manual){
         await postJson(CFG.PDF_SCRIPT_URL,{token:CFG.PDF_TOKEN,name:pdfFileName(r),form:formById(r.formId).name,pdf:buildPdf(r).output('datauristring').split(',')[1]});
         r.pdfSynced=true;r.pdfSyncedAt=new Date().toISOString();await putRec(r);}
       ok++;
-    }catch(e){fail++;console.warn('sync failed',e);}}
+    }catch(e){fail++;lastErr=String(e&&e.message||e);console.warn('sync failed',e);}}
   syncing=false;
-  if(ok||fail)toast(ok+' synced'+(fail?', '+fail+' failed (will retry)':''));
+  if(ok||fail)toast(ok+' synced'+(fail?', '+fail+' failed (will retry): '+lastErr.slice(0,160):''),fail?8000:0);
   if(/^#\/?$/.test(location.hash)||location.hash==='#/records')render();
 }
 window.addEventListener('online',()=>{updNet();syncAll(false);});window.addEventListener('offline',updNet);
