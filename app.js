@@ -61,7 +61,7 @@ window.addEventListener('hashchange',render);
 // ---------- home ----------
 route(/^#\/$/,async()=>{
   setHeader('EQ Checks',false);
-  const recs=await allRecs();const pending=recs.filter(r=>!r.synced).length;
+  const recs=await allRecs();const pending=recs.filter(r=>!r.isNew&&needsSync(r)).length;
   view.append(h('div',{class:'card'},h('b',null,CFG.PROJECT),h('div',{style:'font-size:13px;color:#555;margin-top:4px'},'Start a check sheet below. Everything saves on this device and syncs when online.')));
   view.append(h('h2',null,'New check'));
   ALL_FORMS.forEach(f=>{const n=f.kind==='complaint'?'Log a complaint - notify PTA within 12 hours':(f.items.length+' items - '+f.freqText);
@@ -71,7 +71,7 @@ route(/^#\/$/,async()=>{
   view.append(sync);
   recs.slice(0,5).forEach(r=>view.append(recCard(r)));
 });
-function syncText(p){if(!CFG.SCRIPT_URL)return'Google Sheet sync not configured (offline-only). See README.';return p?p+' record(s) waiting to sync.':'All records synced.';}
+function syncText(p){if(!anySync())return'Google Sheet sync not configured (offline-only). See README.';return p?p+' record(s) waiting to sync.':'All records synced.';}
 
 // ---------- records list ----------
 route(/^#\/records$/,async()=>{
@@ -86,7 +86,7 @@ function recCard(r){
   else{const o=overall(f,r);badge=h('span',{class:'badge b-'+o.label},o.label+(o.fails?' ('+o.fails+')':''));sub=(r.data.area||'')+(r.data.inspector?' - '+r.data.inspector:'');}
   const when=r.formId==='CP'?fmtDT(r.fields.received):fmtDate(r.data.date)+' '+(r.data.time||'');
   return h('div',{class:'card'},h('div',{class:'rec'},h('div',{class:'info'},h('b',null,f.name),h('small',null,when),h('small',null,sub),
-    h('div',{style:'margin-top:4px'},badge,h('span',{class:'badge '+(r.synced?'b-sync':'b-pend')},r.synced?'Synced':'Not synced'))),
+    h('div',{style:'margin-top:4px'},badge,h('span',{class:'badge '+(isSynced(r)?'b-sync':'b-pend')},isSynced(r)?'Synced':'Not synced'))),
     ),
     h('div',{class:'rowbtns'},
       h('button',{class:'btn sm',onclick:()=>location.hash='#/edit/'+r.id},'Open'),
@@ -119,7 +119,7 @@ function checkEditor(rec,f){
       if(nc)errs.push(nc+' failed item(s) need a comment');
       if(errs.length){toast(errs.join(' | '));markMissing();return;}
     }
-    rec.updated=new Date().toISOString();rec.synced=false;delete rec.isNew;
+    rec.updated=new Date().toISOString();rec.synced=false;rec.pdfSynced=false;delete rec.isNew;
     setPref('inspector',rec.data.inspector||'');setPref('area',rec.data.area||'');
     await putRec(rec);toast(complete?'Saved - '+o.label:'Draft saved');
     location.hash='#/';setTimeout(()=>syncAll(false),300);
@@ -194,7 +194,7 @@ function complaintEditor(rec,f){
   drawPh();view.append(h('div',{class:'card'},ph,file));
   view.append(h('div',{class:'bar'},h('button',{class:'btn',onclick:async()=>{
     if(!F.received){toast('Date/time received is required');return;}
-    rec.updated=new Date().toISOString();rec.synced=false;delete rec.isNew;setPref('inspector',F.receivedBy||getPref('inspector'));
+    rec.updated=new Date().toISOString();rec.synced=false;rec.pdfSynced=false;delete rec.isNew;setPref('inspector',F.receivedBy||getPref('inspector'));
     await putRec(rec);toast('Complaint saved');location.hash='#/';setTimeout(()=>syncAll(false),300);}},'Save complaint')));
 }
 
@@ -269,17 +269,27 @@ function slim(r){const c=JSON.parse(JSON.stringify(r));delete c.signature;delete
   if(r.formId!=='CP'){c.formName=f.name;c.sheetTitle=f.sheetTitle;c.overall=overall(f,r);c.itemDefs=visibleItems(f,r.filter||'All').map(i=>({id:i.id,section:i.section,text:i.text,freq:i.freq}));c.hasSignature=!!r.signature;}
   else{c.formName=f.name;c.hours=hoursToNotify(r.fields);c.flag=complaintFlag(r.fields);}
   c.pdfName=pdfFileName(r);return c;}
+function anySync(){return!!(CFG.SCRIPT_URL||CFG.PDF_SCRIPT_URL);}
+function needsSync(r){return!!((CFG.SCRIPT_URL&&!r.synced)||(CFG.PDF_SCRIPT_URL&&!r.pdfSynced));}
+function isSynced(r){return anySync()&&!needsSync(r);}
+async function postJson(url,body){
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
+  const j=await res.json();if(!j.ok)throw new Error(j.error||'rejected');return j;}
 async function syncAll(manual){
-  if(syncing)return;if(!CFG.SCRIPT_URL){if(manual)toast('Sync not configured - see README');return;}
+  if(syncing)return;if(!anySync()){if(manual)toast('Sync not configured - see README');return;}
   if(!navigator.onLine){if(manual)toast('Offline - will sync when back online');return;}
-  const recs=(await allRecs()).filter(r=>!r.synced&&!r.isNew);if(!recs.length){if(manual)toast('Nothing to sync');return;}
+  const recs=(await allRecs()).filter(r=>!r.isNew&&needsSync(r));if(!recs.length){if(manual)toast('Nothing to sync');return;}
   syncing=true;let ok=0,fail=0;
   for(const r of recs){try{
-      const body={token:CFG.TOKEN,record:slim(r)};
-      if(CFG.UPLOAD_PDF_TO_DRIVE){body.pdf=buildPdf(r).output('datauristring').split(',')[1];}
-      const res=await fetch(CFG.SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
-      const j=await res.json();if(!j.ok)throw new Error(j.error||'rejected');
-      r.synced=true;r.syncedAt=new Date().toISOString();await putRec(r);ok++;
+      if(CFG.SCRIPT_URL&&!r.synced){
+        const body={token:CFG.TOKEN,record:slim(r)};
+        if(CFG.UPLOAD_PDF_TO_DRIVE&&!CFG.PDF_SCRIPT_URL){body.pdf=buildPdf(r).output('datauristring').split(',')[1];}
+        await postJson(CFG.SCRIPT_URL,body);
+        r.synced=true;r.syncedAt=new Date().toISOString();await putRec(r);}
+      if(CFG.PDF_SCRIPT_URL&&!r.pdfSynced){
+        await postJson(CFG.PDF_SCRIPT_URL,{token:CFG.PDF_TOKEN,name:pdfFileName(r),form:formById(r.formId).name,pdf:buildPdf(r).output('datauristring').split(',')[1]});
+        r.pdfSynced=true;r.pdfSyncedAt=new Date().toISOString();await putRec(r);}
+      ok++;
     }catch(e){fail++;console.warn('sync failed',e);}}
   syncing=false;
   if(ok||fail)toast(ok+' synced'+(fail?', '+fail+' failed (will retry)':''));

@@ -25,7 +25,7 @@ If you edit `Code.gs` later: Deploy > Manage deployments > edit > New version.
 ### Permissions
 The default `Code.gs` is limited to the one spreadsheet (`@OnlyCurrentDoc`), so Google only asks to "see, edit, create and delete only the spreadsheet this script is bound to". It cannot touch your other Drive files.
 
-### Optional: PDFs saved to Google Drive (narrow permission)
+### Optional: PDFs saved to the Sheet owner's Google Drive (narrow permission)
 Uses the `drive.file` permission: Google shows "See, edit, create and delete only the specific Drive files you use with this app". The script can only touch files it created itself (it can't see or delete anything else in your Drive), and its code never deletes - a re-synced PDF is updated in place. Drive has no create-only permission, so this is the narrowest option.
 1. Apps Script editor > Project Settings > tick "Show appsscript.json manifest file in editor". Replace its contents with `apps-script/appsscript.json`.
 2. Replace `Code.gs` with the contents of `apps-script/Code-with-Drive.gs.txt` (set the same `TOKEN`).
@@ -34,8 +34,22 @@ Uses the `drive.file` permission: Google shows "See, edit, create and delete onl
 5. In `config.js` set `UPLOAD_PDF_TO_DRIVE: true`.
 A folder "EQ Checks PDFs" is created in My Drive on the first sync. This variant has not been run against Google here, so test one record first.
 
+### PDFs saved to a separate Google account's Drive (recommended)
+Use this when the PDFs should go to a different Google account from the one that owns the Sheet. It is a small, PDF-only script that you deploy **from the account whose Drive should hold the PDFs**; the Sheet sync keeps working as before.
+1. Sign in to Google as the PDF account and open https://script.google.com > **New project**. Name it `EQ Checks PDFs`.
+2. Project Settings (gear) > tick "Show appsscript.json manifest file in editor". Back in Editor, replace `appsscript.json` with `apps-script/pdf-drive/appsscript.json`.
+3. Replace `Code.gs` with `apps-script/pdf-drive/PdfToDrive.gs`. Change `PDF_TOKEN` to your own secret word (can differ from the Sheet `TOKEN`).
+4. Check Services in the left sidebar lists **Drive API**; if not: Services (+) > Drive API > v3 > Add.
+5. Choose the function `setup` in the toolbar > **Run** > approve the permissions. The log shows the link to the new folder `EQ Checks PDFs`.
+6. Deploy > New deployment > **Web app** > Execute as **Me** > Who has access **Anyone** > Deploy. Copy the URL (ends `/exec`).
+7. In `config.js` set `PDF_SCRIPT_URL` to that URL and `PDF_TOKEN` to the same word. Leave `UPLOAD_PDF_TO_DRIVE: false`. Commit.
+
+PDFs are filed as `EQ Checks PDFs / <check sheet name> / MC0507_<form>_<date>_<who>.pdf` (set `SUBFOLDER_PER_FORM = false` for one flat folder). Editing and re-saving a record re-uploads its PDF and replaces the old one with the same name. Permission is `drive.file` only: the script can only see files it created, and never deletes.
+
+The app tracks the Sheet sync and the PDF upload separately, so if one fails it retries just that part. Records already on a phone that were never uploaded to this Drive are uploaded on its next sync. If you edit `PdfToDrive.gs` later: Deploy > Manage deployments > edit > New version.
+
 ## 3. Changing the check items
-Items are in `forms-data.js` (generated from the Excel check sheets). Edit the text/frequency there, or regenerate from the workbook. Bump `CACHE` in `sw.js` (e.g. `eq-checks-v3`) after any change so phones pick up the update.
+Items are in `forms-data.js` (generated from the Excel check sheets). Edit the text/frequency there, or regenerate from the workbook. Bump `CACHE` in `sw.js` (e.g. `eq-checks-v4`) after any change so phones pick up the update.
 
 ## Notes
 - Data lives on each phone until it syncs. Deleting a record in the app does not delete rows already in the sheet.
