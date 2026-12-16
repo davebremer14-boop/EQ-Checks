@@ -21,7 +21,9 @@ const H_SUB = ['Record ID','Form','Date','Time','Inspector','Work area','Weather
 const H_ITEMS = ['Record ID','Form','Date','Inspector','Item ID','Section','Check item','Frequency','Result','Comment','Photos'];
 const H_COMP = ['Record ID','Complaint no.','Received','Received by','Complainant','Contact','Location','Nature','Notified to PTA PM','Hours to notify','12 h check','Investigation / findings','Mitigation / action','Date closed','Status','Photos','Last synced','PDF'];
 
-function doGet() { return out_({ ok: true, service: 'EQ checks endpoint' }); }
+const SCRIPT_VERSION = 'pdf-links-1';         // shown by doGet, to check which code is live
+
+function doGet() { return out_({ ok: true, service: 'EQ checks endpoint', version: SCRIPT_VERSION }); }
 
 function doPost(e) {
   try {
@@ -29,12 +31,13 @@ function doPost(e) {
     if (p.token !== TOKEN) return out_({ ok: false, error: 'bad token' });
     const lock = LockService.getScriptLock();
     lock.waitLock(25000);
+    let pdfUrl = '';
     try {
       const r = p.record;
-      const pdfUrl = p.pdf ? savePdf_(p.pdf, r.pdfName) : '';
+      pdfUrl = p.pdf ? savePdf_(p.pdf, r.pdfName) : '';
       if (r.formId === 'CP') upsertComplaint_(r, pdfUrl); else upsertCheck_(r, pdfUrl);
     } finally { lock.releaseLock(); }
-    return out_({ ok: true });
+    return out_({ ok: true, version: SCRIPT_VERSION, pdf: !!pdfUrl });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
   }
