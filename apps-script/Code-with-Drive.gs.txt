@@ -1,7 +1,7 @@
 /**
- * VERSION WITH PDF SAVING TO DRIVE (narrow permission: drive.file).
- * Needs appsscript.json from this folder and the Drive API advanced service switched on
- * (Apps Script editor > Services (+) > Drive API > v3 > Add). See README.
+ * VERSION WITH PDF SAVING TO DRIVE (built-in DriveApp - no Services add-on needed).
+ * Use with appsscript.json from this folder. After pasting, choose "authorize" in the
+ * function dropdown > Run once and approve, then deploy a new version. See README.
  * EQ Checks - Google Sheet receiver
  * Paste into the Apps Script editor of the Google Sheet "EQ checks"
  * (Extensions > Apps Script), set TOKEN, then Deploy > New deployment > Web app
@@ -87,24 +87,34 @@ function upsertComplaint_(r) {
 
 
 /**
- * Saves the PDF into the folder "EQ Checks PDFs" (created by this script on first use).
- * Uses only the drive.file scope: the script can only see/change files it created itself.
- * It never deletes: if a PDF with the same name exists it is updated in place.
+ * Saves the PDF into the folder "EQ Checks PDFs" in the Drive of the account that
+ * deployed this script (created on first use). Uses the built-in DriveApp, so no
+ * Services add-on is needed. Re-syncing a record replaces its PDF: the old copy is
+ * moved to the Drive bin (recoverable for 30 days), never permanently deleted.
  */
-function pdfFolderId_() {
+function pdfFolder_() {
   const props = PropertiesService.getScriptProperties();
-  let id = props.getProperty('PDF_FOLDER_ID');
-  if (id) return id;
-  const f = Drive.Files.create({ name: PDF_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' });
-  props.setProperty('PDF_FOLDER_ID', f.id);
-  return f.id;
+  const id = props.getProperty('PDF_FOLDER_ID');
+  if (id) {
+    try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {}
+  }
+  const it = DriveApp.getRootFolder().getFoldersByName(PDF_FOLDER_NAME);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(PDF_FOLDER_NAME);
+  props.setProperty('PDF_FOLDER_ID', folder.getId());
+  return folder;
 }
 
 function savePdf_(b64, name) {
-  const folderId = pdfFolderId_();
+  const folder = pdfFolder_();
   const blob = Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf', name);
-  const q = "name = '" + name.replace(/'/g, "\\'") + "' and '" + folderId + "' in parents and trashed = false";
-  const found = Drive.Files.list({ q: q, fields: 'files(id)', pageSize: 1 }).files || [];
-  if (found.length) Drive.Files.update({ name: name }, found[0].id, blob);
-  else Drive.Files.create({ name: name, parents: [folderId] }, blob);
+  const old = [];
+  const it = folder.getFilesByName(name);
+  while (it.hasNext()) old.push(it.next());
+  folder.createFile(blob);
+  old.forEach(f => f.setTrashed(true));
+}
+
+/** Run once from the editor (choose "authorize" > Run) to approve Drive access and create the folder. */
+function authorize() {
+  Logger.log('PDF folder: ' + pdfFolder_().getUrl());
 }
